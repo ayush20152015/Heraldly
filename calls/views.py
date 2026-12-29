@@ -102,3 +102,16 @@ def provider_callback(request, provider, pk):
     if not apply_update(call.pk, update):
         return HttpResponseForbidden("Call mismatch")
     return HttpResponse(status=204)
+
+
+@csrf_exempt  # Fetched by the provider, which holds a signed, short-lived link.
+@never_cache
+@require_http_methods(["GET", "POST"])
+def provider_script(request, provider, pk, token):
+    if provider not in PROVIDERS:
+        raise Http404
+    call = get_object_or_404(Call, pk=pk, provider=provider)
+    script = get_provider(provider).get_script(call, token)
+    if script is None:
+        raise Http404
+    return HttpResponse(script, content_type="text/xml")

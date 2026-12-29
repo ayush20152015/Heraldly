@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -20,6 +21,8 @@ from calls.services import refresh_call
 
 from .helpers import AUTH_TOKEN, BASE_URL, form_data, live_settings, make_call
 
+CALLBACK_FIELDS = {"status_callback", "status_callback_event", "status_callback_method"}
+
 
 @live_settings
 class PlaceCallTests(TestCase):
@@ -41,14 +44,32 @@ class PlaceCallTests(TestCase):
         sent = self.create.call_args.kwargs
         self.assertEqual((sent["to"], sent["from_"]), ("+14155552671", "+14155550100"))
         self.assertEqual(sent["status_callback"], f"{BASE_URL}/webhooks/twilio/calls/{call.pk}/")
-        says = ElementTree.fromstring(sent["twiml"]).findall("Say")
+        self.assertEqual(set(sent), {"to", "from_", "url", *CALLBACK_FIELDS})
+        self.assertTrue(sent["url"].startswith(f"{BASE_URL}/webhooks/twilio/calls/{call.pk}/script/"))
+        # Twilio fetches it with a POST and without cookies.
+        response = Client(enforce_csrf_checks=True).post(sent["url"].removeprefix(BASE_URL))
+        self.assertEqual(response["Content-Type"], "text/xml")
+        says = ElementTree.fromstring(response.content).findall("Say")
         self.assertIn("automated call from an A.I. voice", says[0].text)
         self.assertIn("Asha", says[0].text)
         self.assertEqual(says[1].text, "Tea & <cake> at 5")
         self.assertEqual({s.get("voice") for s in says}, {"Polly.Matthew-Neural"})
 
-    def test_female_voice(self):
+    def test_script_link_is_private_to_one_call_and_expires(self):
+        self.submit()
+        path = self.create.call_args.kwargs["url"].removeprefix(BASE_URL)
+        other = make_call(provider="twilio", simulated=False)
+        call = Call.objects.exclude(pk=other.pk).get()
+        self.assertEqual(self.client.get(path).status_code, 200)
+        self.assertEqual(self.client.get(path[:-2] + "/").status_code, 404)
+        self.assertEqual(self.client.get(path.replace(str(call.pk), str(other.pk))).status_code, 404)
+        with patch("django.core.signing.time.time", return_value=time.time() + 16 * 60):
+            self.assertEqual(self.client.get(path).status_code, 404)
+
+    @override_settings(PUBLIC_BASE_URL="")
+    def test_message_is_sent_directly_without_a_public_address(self):
         self.submit(voice="female")
+        self.assertNotIn("url", self.create.call_args.kwargs)
         self.assertIn("Polly.Joanna-Neural", self.create.call_args.kwargs["twiml"])
 
     def test_longest_message_fits_twilios_limit(self):

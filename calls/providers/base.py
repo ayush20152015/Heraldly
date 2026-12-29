@@ -30,6 +30,10 @@ class CallProvider(ABC):
         """Return news about a call when callbacks can't be relied on."""
         return None
 
+    def get_script(self, call, token) -> str | None:
+        """Return the call instructions as XML, or None unless the token allows it."""
+        return None
+
     def parse_callback(self, request) -> StatusUpdate | None:
         """Turn a callback into an update, or return None unless it is authentic."""
         return None
