@@ -79,6 +79,15 @@ class PlaceCallTests(TestCase):
         self.assertEqual(self.submit().status, "ringing")
 
 
+    def test_api_key_is_preferred_over_the_auth_token(self):
+        with patch("calls.providers.twilio.Client") as client:
+            TwilioProvider().client(timeout=1)
+            self.assertEqual(client.call_args.args, ("ACtest", AUTH_TOKEN))
+            with override_settings(TWILIO_API_KEY_SID="SK1", TWILIO_API_KEY_SECRET="s"):
+                TwilioProvider().client(timeout=1)
+        self.assertEqual(client.call_args.args, ("SK1", "s"))
+        self.assertEqual(client.call_args.kwargs["account_sid"], "ACtest")
+
     @override_settings(PUBLIC_BASE_URL="")
     def test_no_callback_is_requested_without_a_public_address(self):
         self.submit()
@@ -194,7 +203,7 @@ class ConfigurationCheckTests(TestCase):
 
     @override_settings(HERALDLY_PROVIDER="twilio", DEBUG=True)
     def test_incomplete_live_setup_is_refused(self):
-        self.assertEqual(self.ids(), {"calls.E003", "calls.E005", "calls.E007", "calls.W001"})
+        self.assertEqual(self.ids(), {"calls.E003", "calls.E005", "calls.E007", "calls.E009", "calls.W001"})
         with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_DEBUG=false"):
             require_valid_configuration()
 
@@ -214,6 +223,19 @@ class ConfigurationCheckTests(TestCase):
     def test_public_address_may_be_blank_but_not_insecure(self):
         for url, expected in (("", set()), ("http://x.example", {"calls.E004"})):
             with override_settings(PUBLIC_BASE_URL=url):
+                self.assertEqual(self.ids(), expected)
+
+    @live_settings
+    @override_settings(HERALDLY_ALLOWED_REGIONS=["IN"], TWILIO_AUTH_TOKEN="")
+    def test_api_key_rules(self):
+        key = {"TWILIO_API_KEY_SID": "SK1", "TWILIO_API_KEY_SECRET": "s"}
+        for changes, expected in (
+            (key | {"PUBLIC_BASE_URL": ""}, set()),
+            (key, {"calls.E010"}),
+            (key | {"TWILIO_API_KEY_SECRET": ""}, {"calls.E008"}),
+            ({}, {"calls.E009"}),
+        ):
+            with override_settings(**changes):
                 self.assertEqual(self.ids(), expected)
 
     @override_settings(HERALDLY_PROVIDER="carrier-pigeon", HERALDLY_DEFAULT_REGION="XX")

@@ -50,9 +50,15 @@ class TwilioProvider(CallProvider):
         return f"{settings.PUBLIC_BASE_URL}{path}"
 
     def client(self, timeout):
+        # An API key is preferred: it can be revoked without changing the account's token.
+        if settings.TWILIO_API_KEY_SID:
+            username, password = settings.TWILIO_API_KEY_SID, settings.TWILIO_API_KEY_SECRET
+        else:
+            username, password = settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN
         return Client(
-            settings.TWILIO_ACCOUNT_SID,
-            settings.TWILIO_AUTH_TOKEN,
+            username,
+            password,
+            account_sid=settings.TWILIO_ACCOUNT_SID,
             http_client=TwilioHttpClient(timeout=timeout),
         )
 

@@ -28,9 +28,16 @@ def check_configuration(app_configs, **kwargs):
         error(2, f"Unknown region codes: {', '.join(unknown)}. Use codes such as IN or US.")
 
     if settings.HERALDLY_PROVIDER == "twilio":
-        for name in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"):
+        for name in ("TWILIO_ACCOUNT_SID", "TWILIO_FROM_NUMBER"):
             if not getattr(settings, name):
                 error(3, f"{name} is required when HERALDLY_PROVIDER=twilio.")
+        key = (settings.TWILIO_API_KEY_SID, settings.TWILIO_API_KEY_SECRET)
+        if any(key) and not all(key):
+            error(8, "Set both TWILIO_API_KEY_SID and TWILIO_API_KEY_SECRET, or neither.")
+        elif not any(key) and not settings.TWILIO_AUTH_TOKEN:
+            error(9, "Set a Twilio API key (SID and secret), or TWILIO_AUTH_TOKEN.")
+        elif settings.PUBLIC_BASE_URL and not settings.TWILIO_AUTH_TOKEN:
+            error(10, "TWILIO_AUTH_TOKEN is needed to verify callbacks to PUBLIC_BASE_URL.")
         url = urlsplit(settings.PUBLIC_BASE_URL)
         if settings.PUBLIC_BASE_URL and (
             url.scheme != "https" or not url.hostname or url.path

@@ -55,8 +55,8 @@ You need to supply:
    [trial guide](https://www.twilio.com/docs/usage/trials/try-out-voice) says trial API calls can
    only use Twilio's own sample messages, so a custom message probably won't work on a trial.
 2. **A voice-capable Twilio number**, for `TWILIO_FROM_NUMBER`.
-3. **The Account SID and Auth Token** from the Twilio Console. The primary Auth Token is
-   needed because Twilio signs its callbacks with it.
+3. **The Account SID and an API key** (its SID and secret) from the Twilio Console. A hosted app
+   also needs the primary Auth Token, because Twilio signs its callbacks with it.
 4. **Permission to call your destination countries**, turned on in the Console's voice
    geographic permissions.
 5. **A public https address** for a hosted app, so that Twilio can report call status.
@@ -74,6 +74,8 @@ HERALDLY_PROVIDER=twilio
 HERALDLY_ALLOWED_REGIONS=IN
 HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=true
 TWILIO_ACCOUNT_SID=<yours>
+TWILIO_API_KEY_SID=<yours>
+TWILIO_API_KEY_SECRET=<yours>
 TWILIO_AUTH_TOKEN=<yours>
 TWILIO_FROM_NUMBER=<your Twilio number>
 PUBLIC_BASE_URL=https://your-domain.example
