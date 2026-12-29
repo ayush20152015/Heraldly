@@ -32,8 +32,10 @@ def check_configuration(app_configs, **kwargs):
             if not getattr(settings, name):
                 error(3, f"{name} is required when HERALDLY_PROVIDER=twilio.")
         url = urlsplit(settings.PUBLIC_BASE_URL)
-        if url.scheme != "https" or not url.hostname or url.path:
-            error(4, "PUBLIC_BASE_URL must be an https address without a path.")
+        if settings.PUBLIC_BASE_URL and (
+            url.scheme != "https" or not url.hostname or url.path
+        ):
+            error(4, "PUBLIC_BASE_URL must be blank, or an https address without a path.")
         if settings.DEBUG:
             error(5, "Live calling needs DJANGO_DEBUG=false.")
         if not settings.HERALDLY_ALLOW_PUBLIC_LIVE_CALLS:

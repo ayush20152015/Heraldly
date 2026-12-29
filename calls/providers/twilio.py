@@ -3,7 +3,9 @@
 import logging
 
 from django.conf import settings
+from django.core.cache import cache
 from django.urls import reverse
+from django.utils import timezone
 from requests.exceptions import RequestException
 from twilio.base.exceptions import TwilioException, TwilioRestException
 from twilio.http.http_client import TwilioHttpClient
@@ -18,6 +20,8 @@ from .base import CallProvider, ProviderError, ProviderUnconfirmed, StatusUpdate
 logger = logging.getLogger(__name__)
 
 MAX_TWIML_LENGTH = 4000  # Twilio's limit for TwiML sent inline.
+POLL_SECONDS = 3  # Ask about each call at most this often, however many pages are open.
+CALLBACK_GRACE_SECONDS = 120  # How long to trust callbacks before asking instead.
 STATUSES = {
     "queued", "initiated", "ringing", "in-progress",
     "completed", "busy", "failed", "no-answer", "canceled",
@@ -45,24 +49,31 @@ class TwilioProvider(CallProvider):
         path = reverse("provider-callback", args=[self.name, call.pk])
         return f"{settings.PUBLIC_BASE_URL}{path}"
 
+    def client(self, timeout):
+        return Client(
+            settings.TWILIO_ACCOUNT_SID,
+            settings.TWILIO_AUTH_TOKEN,
+            http_client=TwilioHttpClient(timeout=timeout),
+        )
+
     def place_call(self, call):
         twiml = self.build_twiml(call)
         if len(twiml) > MAX_TWIML_LENGTH:
             raise ProviderError("This message is too long to send. Shorten it and try again.")
+        callbacks = {}
+        if settings.PUBLIC_BASE_URL:
+            callbacks = {
+                "status_callback": self.callback_url(call),
+                "status_callback_event": ["initiated", "ringing", "answered", "completed"],
+                "status_callback_method": "POST",
+            }
         try:
-            client = Client(
-                settings.TWILIO_ACCOUNT_SID,
-                settings.TWILIO_AUTH_TOKEN,
-                http_client=TwilioHttpClient(timeout=15),
-            )
-            result = client.calls.create(
+            result = self.client(timeout=15).calls.create(
                 to=call.phone_number,
                 from_=settings.TWILIO_FROM_NUMBER,
                 twiml=twiml,
                 timeout=30,
-                status_callback=self.callback_url(call),
-                status_callback_event=["initiated", "ringing", "answered", "completed"],
-                status_callback_method="POST",
+                **callbacks,
             )
         except TwilioRestException as exc:
             logger.warning("Twilio refused call %s: HTTP %s, code %s", call.pk, exc.status, exc.code)
@@ -76,6 +87,27 @@ class TwilioProvider(CallProvider):
             raise ProviderUnconfirmed("The phone service didn't reply in time.") from exc
         status = result.status if result.status in STATUSES else "queued"
         return StatusUpdate(status, provider_call_id=result.sid)
+
+    def poll(self, call):
+        """Ask Twilio directly when it can't reach us, or has gone quiet."""
+        age = (timezone.now() - call.created_at).total_seconds()
+        if not call.provider_call_id or (
+            settings.PUBLIC_BASE_URL and age < CALLBACK_GRACE_SECONDS
+        ):
+            return None
+        if not cache.add(f"twilio-poll:{call.pk}", True, POLL_SECONDS):
+            return None
+        try:
+            result = self.client(timeout=5).calls(call.provider_call_id).fetch()
+        except (RequestException, TwilioException) as exc:
+            logger.warning("Couldn't check call %s: %s", call.pk, type(exc).__name__)
+            return None
+        duration = str(result.duration or "")
+        return StatusUpdate(
+            result.status,
+            provider_call_id=result.sid,
+            duration_seconds=int(duration) if duration.isdecimal() else None,
+        )
 
     def parse_callback(self, request):
         if not settings.TWILIO_AUTH_TOKEN or not settings.PUBLIC_BASE_URL:

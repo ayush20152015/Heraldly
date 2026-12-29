@@ -100,7 +100,7 @@ def _advance(call_id, status, *, provider_call_id="", duration_seconds=None, err
 
 
 def refresh_call(call):
-    """Ask the provider that placed the call for news, if it doesn't push updates."""
+    """Ask the provider that placed the call for news, if it has any we haven't been sent."""
     if not call.is_final:
         update = get_provider(call.provider).poll(call)
         if update and update.status != call.status:
