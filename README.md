@@ -55,8 +55,8 @@ You need to supply:
    [trial guide](https://www.twilio.com/docs/usage/trials/try-out-voice) says trial API calls can
    only use Twilio's own sample messages, so a custom message probably won't work on a trial.
 2. **A voice-capable Twilio number**, for `TWILIO_FROM_NUMBER`.
-3. **The Account SID and Auth Token** from the Twilio Console. The primary Auth Token is
-   needed because Twilio signs its callbacks with it.
+3. **The Account SID and an API key** (its SID and secret) from the Twilio Console. With the
+   primary Auth Token as well, a hosted app gets status from Twilio instead of asking for it.
 4. **Permission to call your destination countries**, turned on in the Console's voice
    geographic permissions.
 5. **A public https address** for a hosted app, so that Twilio can report call status.
@@ -74,6 +74,8 @@ HERALDLY_PROVIDER=twilio
 HERALDLY_ALLOWED_REGIONS=IN
 HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=true
 TWILIO_ACCOUNT_SID=<yours>
+TWILIO_API_KEY_SID=<yours>
+TWILIO_API_KEY_SECRET=<yours>
 TWILIO_AUTH_TOKEN=<yours>
 TWILIO_FROM_NUMBER=<your Twilio number>
 PUBLIC_BASE_URL=https://your-domain.example
@@ -103,17 +105,21 @@ Open http://localhost:8020. Only your computer can reach it.
 
 ## Deploy on Render
 
-`render.yaml` runs Heraldly in practice mode on Render's free plan. In the Render Dashboard,
+`render.yaml` runs Heraldly on Render's free plan with **real calls** through a Twilio **trial**
+account. For practice mode, change `HERALDLY_PROVIDER` to `mock`. In the Render Dashboard,
 choose **New > Blueprint** and pick this repo. Every commit to `main` is deployed.
 
 On the free plan the app sleeps after 15 minutes without visitors, and the next visit takes a
 while to load. **Sleeping or restarting erases the database**: past calls are lost.
 
-To place real calls from Render, change to a paid plan, attach a persistent disk, and set
-`DJANGO_DB_PATH` to a file on it (such as `/var/data/db.sqlite3`). Then add the Twilio settings
-from "Go live with Twilio" in the Environment tab. `PUBLIC_BASE_URL` isn't needed unless you use
-your own domain. Heraldly refuses to start in live mode without a lasting `DJANGO_DB_PATH`,
-because wiping saved calls would reset the call limits.
+Add these in the Environment tab: `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`,
+`TWILIO_API_KEY_SECRET`, `TWILIO_FROM_NUMBER` and `HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=true`.
+
+**Before you upgrade the Twilio trial**, add access control and a lasting database. On a trial,
+Twilio only calls numbers you have verified and there is nothing to bill. Once upgraded, anyone
+could call any allowed number at your expense, and each restart resets the call limits. For a
+lasting database, use a paid Render plan with a persistent disk, set `DJANGO_DB_PATH` to a file
+on it (such as `/var/data/db.sqlite3`), and remove `HERALDLY_ALLOW_TEMPORARY_DATABASE`.
 
 ## Voices and languages
 

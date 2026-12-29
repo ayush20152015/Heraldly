@@ -64,6 +64,8 @@ HERALDLY_CLIENT_IP_HEADER = env("HERALDLY_CLIENT_IP_HEADER")
 HERALDLY_ALLOW_PUBLIC_LIVE_CALLS = env_bool("HERALDLY_ALLOW_PUBLIC_LIVE_CALLS")
 
 TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID")
+TWILIO_API_KEY_SID = env("TWILIO_API_KEY_SID")
+TWILIO_API_KEY_SECRET = env("TWILIO_API_KEY_SECRET")
 TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN")
 TWILIO_FROM_NUMBER = env("TWILIO_FROM_NUMBER")
 # Render provides RENDER_EXTERNAL_URL, so it needs no setting there.
@@ -124,6 +126,8 @@ DATABASES = {
 # Render wipes the project folder on every restart. Only a path on an attached
 # disk, set with DJANGO_DB_PATH, survives.
 DATABASE_IS_TEMPORARY = env_bool("RENDER") and not env("DJANGO_DB_PATH")
+# Reasonable only while the phone account can't run up a bill, such as a Twilio trial.
+HERALDLY_ALLOW_TEMPORARY_DATABASE = env_bool("HERALDLY_ALLOW_TEMPORARY_DATABASE")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LANGUAGE_CODE = "en-us"

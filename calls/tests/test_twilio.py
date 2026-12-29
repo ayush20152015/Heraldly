@@ -79,10 +79,25 @@ class PlaceCallTests(TestCase):
         self.assertEqual(self.submit().status, "ringing")
 
 
-    @override_settings(PUBLIC_BASE_URL="")
-    def test_no_callback_is_requested_without_a_public_address(self):
-        self.submit()
-        self.assertNotIn("status_callback", self.create.call_args.kwargs)
+    def test_api_key_is_preferred_over_the_auth_token(self):
+        with patch("calls.providers.twilio.Client") as client:
+            TwilioProvider().client(timeout=1)
+            self.assertEqual(client.call_args.args, ("ACtest", AUTH_TOKEN))
+            with override_settings(TWILIO_API_KEY_SID="SK1", TWILIO_API_KEY_SECRET="s"):
+                TwilioProvider().client(timeout=1)
+        self.assertEqual(client.call_args.args, ("SK1", "s"))
+        self.assertEqual(client.call_args.kwargs["account_sid"], "ACtest")
+
+    def test_no_callback_is_requested_when_none_could_be_received(self):
+        for changes in ({"PUBLIC_BASE_URL": ""}, {"TWILIO_AUTH_TOKEN": ""}):
+            with self.subTest(changes), override_settings(**changes):
+                Call.objects.all().delete()
+                self.submit()
+                self.assertNotIn("status_callback", self.create.call_args.kwargs)
+
+    def test_trial_refusal_is_explained(self):
+        self.create.side_effect = TwilioRestException(400, "/x", code=21219)
+        self.assertIn("verified", self.submit().error)
 
 
 @live_settings
@@ -100,8 +115,8 @@ class PollTests(TestCase):
         refresh_call(self.call)
         return self.call.status
 
-    def test_status_is_fetched_without_a_public_address(self):
-        with override_settings(PUBLIC_BASE_URL=""):
+    def test_status_is_fetched_without_callbacks(self):
+        with override_settings(TWILIO_AUTH_TOKEN=""):
             self.assertEqual(self.refresh(), "completed")
         self.assertEqual(self.call.duration_seconds, 9)
 
@@ -194,7 +209,7 @@ class ConfigurationCheckTests(TestCase):
 
     @override_settings(HERALDLY_PROVIDER="twilio", DEBUG=True)
     def test_incomplete_live_setup_is_refused(self):
-        self.assertEqual(self.ids(), {"calls.E003", "calls.E005", "calls.E007", "calls.W001"})
+        self.assertEqual(self.ids(), {"calls.E003", "calls.E005", "calls.E007", "calls.E009", "calls.W001"})
         with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_DEBUG=false"):
             require_valid_configuration()
 
@@ -214,6 +229,19 @@ class ConfigurationCheckTests(TestCase):
     def test_public_address_may_be_blank_but_not_insecure(self):
         for url, expected in (("", set()), ("http://x.example", {"calls.E004"})):
             with override_settings(PUBLIC_BASE_URL=url):
+                self.assertEqual(self.ids(), expected)
+
+    @live_settings
+    @override_settings(HERALDLY_ALLOWED_REGIONS=["IN"], TWILIO_AUTH_TOKEN="")
+    def test_api_key_rules(self):
+        key = {"TWILIO_API_KEY_SID": "SK1", "TWILIO_API_KEY_SECRET": "s"}
+        for changes, expected in (
+            (key | {"PUBLIC_BASE_URL": ""}, set()),
+            (key, set()),
+            (key | {"TWILIO_API_KEY_SECRET": ""}, {"calls.E008"}),
+            ({}, {"calls.E009"}),
+        ):
+            with override_settings(**changes):
                 self.assertEqual(self.ids(), expected)
 
     @override_settings(HERALDLY_PROVIDER="carrier-pigeon", HERALDLY_DEFAULT_REGION="XX")

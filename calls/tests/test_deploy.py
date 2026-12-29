@@ -11,8 +11,10 @@ class TemporaryStorageTests(TestCase):
 
     @live_settings
     @override_settings(DATABASE_IS_TEMPORARY=True, HERALDLY_ALLOWED_REGIONS=["IN"])
-    def test_live_calling_is_refused(self):
+    def test_live_calling_needs_a_go_ahead(self):
         self.assertEqual(self.ids(), {"calls.E006"})
+        with override_settings(HERALDLY_ALLOW_TEMPORARY_DATABASE=True):
+            self.assertEqual(self.ids(), set())
 
     @override_settings(DATABASE_IS_TEMPORARY=True)
     def test_practice_mode_is_allowed(self):

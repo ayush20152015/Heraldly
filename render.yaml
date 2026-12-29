@@ -1,5 +1,5 @@
-# Render Blueprint: Heraldly in practice mode on the free plan.
-# See "Deploy on Render" in README.md before switching to live calling.
+# Render Blueprint: Heraldly on the free plan, with real calls through a Twilio TRIAL account.
+# Read "Deploy on Render" in README.md before upgrading that account.
 services:
   - type: web
     name: heraldly
@@ -23,7 +23,25 @@ services:
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: HERALDLY_PROVIDER
-        value: mock
+        value: twilio
+      # The free disk is wiped on restart, which also resets the call limits. Acceptable
+      # only on a Twilio trial, which can't be billed and only calls verified numbers.
+      - key: HERALDLY_ALLOW_TEMPORARY_DATABASE
+        value: "true"
+      - key: HERALDLY_DEFAULT_REGION
+        value: IN
+      - key: HERALDLY_ALLOWED_REGIONS
+        value: IN
+      - key: HERALDLY_CALLS_PER_NUMBER_PER_DAY
+        value: "5"
+      - key: HERALDLY_CALLS_TOTAL_PER_DAY
+        value: "20"
+      - key: HERALDLY_VOICE_LANGUAGE
+        value: en-IN
+      - key: HERALDLY_VOICE_MALE
+        value: Google.en-IN-Neural2-B
+      - key: HERALDLY_VOICE_FEMALE
+        value: Google.en-IN-Neural2-A
       # Cloudflare, in front of every Render site, sets this and replaces faked ones.
       - key: HERALDLY_CLIENT_IP_HEADER
         value: CF-Connecting-IP

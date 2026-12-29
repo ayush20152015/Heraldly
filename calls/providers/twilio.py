@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 MAX_TWIML_LENGTH = 4000  # Twilio's limit for TwiML sent inline.
 POLL_SECONDS = 3  # Ask about each call at most this often, however many pages are open.
 CALLBACK_GRACE_SECONDS = 120  # How long to trust callbacks before asking instead.
+REFUSALS = {
+    21219: "This Twilio trial can only call numbers verified in the Twilio Console.",
+    21215: "Calls to this country aren't turned on in the Twilio Console.",
+}
 STATUSES = {
     "queued", "initiated", "ringing", "in-progress",
     "completed", "busy", "failed", "no-answer", "canceled",
@@ -49,10 +53,20 @@ class TwilioProvider(CallProvider):
         path = reverse("provider-callback", args=[self.name, call.pk])
         return f"{settings.PUBLIC_BASE_URL}{path}"
 
+    def uses_callbacks(self):
+        # Callbacks are signed with the Auth Token, so without it none could be trusted.
+        return bool(settings.PUBLIC_BASE_URL and settings.TWILIO_AUTH_TOKEN)
+
     def client(self, timeout):
+        # An API key is preferred: it can be revoked without changing the account's token.
+        if settings.TWILIO_API_KEY_SID:
+            username, password = settings.TWILIO_API_KEY_SID, settings.TWILIO_API_KEY_SECRET
+        else:
+            username, password = settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN
         return Client(
-            settings.TWILIO_ACCOUNT_SID,
-            settings.TWILIO_AUTH_TOKEN,
+            username,
+            password,
+            account_sid=settings.TWILIO_ACCOUNT_SID,
             http_client=TwilioHttpClient(timeout=timeout),
         )
 
@@ -61,7 +75,7 @@ class TwilioProvider(CallProvider):
         if len(twiml) > MAX_TWIML_LENGTH:
             raise ProviderError("This message is too long to send. Shorten it and try again.")
         callbacks = {}
-        if settings.PUBLIC_BASE_URL:
+        if self.uses_callbacks():
             callbacks = {
                 "status_callback": self.callback_url(call),
                 "status_callback_event": ["initiated", "ringing", "answered", "completed"],
@@ -80,7 +94,9 @@ class TwilioProvider(CallProvider):
             if exc.status >= 500:
                 raise ProviderUnconfirmed("The phone service had a problem.") from exc
             raise ProviderError(
-                f"The phone service refused this call (Twilio error {exc.code})."
+                REFUSALS.get(
+                    exc.code, f"The phone service refused this call (Twilio error {exc.code})."
+                )
             ) from exc
         except (RequestException, TwilioException) as exc:
             logger.warning("No usable reply from Twilio for call %s: %s", call.pk, type(exc).__name__)
@@ -92,7 +108,7 @@ class TwilioProvider(CallProvider):
         """Ask Twilio directly when it can't reach us, or has gone quiet."""
         age = (timezone.now() - call.created_at).total_seconds()
         if not call.provider_call_id or (
-            settings.PUBLIC_BASE_URL and age < CALLBACK_GRACE_SECONDS
+            self.uses_callbacks() and age < CALLBACK_GRACE_SECONDS
         ):
             return None
         if not cache.add(f"twilio-poll:{call.pk}", True, POLL_SECONDS):
