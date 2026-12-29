@@ -61,7 +61,8 @@ HERALDLY_CALLS_TOTAL_PER_DAY = env_int("HERALDLY_CALLS_TOTAL_PER_DAY", 100)
 TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN")
 TWILIO_FROM_NUMBER = env("TWILIO_FROM_NUMBER")
-PUBLIC_BASE_URL = env("PUBLIC_BASE_URL").rstrip("/")
+# Render provides RENDER_EXTERNAL_URL, so it needs no setting there.
+PUBLIC_BASE_URL = (env("PUBLIC_BASE_URL") or env("RENDER_EXTERNAL_URL")).rstrip("/")
 
 # --- Hosts and transport ---
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
@@ -121,6 +122,9 @@ DATABASES = {
         "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
     }
 }
+# Render wipes the project folder on every restart. Only a path on an attached
+# disk, set with DJANGO_DB_PATH, survives.
+DATABASE_IS_TEMPORARY = env_bool("RENDER") and not env("DJANGO_DB_PATH")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_PASSWORD_VALIDATORS = [

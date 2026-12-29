@@ -86,7 +86,24 @@ gunicorn heraldly.wsgi
 The app won't start in live mode if a credential is missing, debug is on, or the public
 address isn't https. For the first test, call your own phone.
 
-### Voices and languages
+## Deploy on Render
+
+`render.yaml` runs Heraldly in practice mode on Render's free plan. In the Render Dashboard,
+choose **New > Blueprint** and pick this repo. Sign in to the site as `admin`, with the
+password Render generated: it's `HERALDLY_ADMIN_PASSWORD` in the service's **Environment** tab.
+Every commit to `main` is deployed.
+
+On the free plan the app sleeps after 15 minutes without visitors, and the next visit takes a
+while to load. **Sleeping or restarting erases the database**: past calls, other accounts and
+any changed password are lost, and only the `admin` account is created again.
+
+To place real calls from Render, change to a paid plan, attach a persistent disk, and set
+`DJANGO_DB_PATH` to a file on it (such as `/var/data/db.sqlite3`). Then add the Twilio settings
+from "Go live with Twilio" in the Environment tab. `PUBLIC_BASE_URL` isn't needed unless you use
+your own domain. Heraldly refuses to start in live mode without a lasting `DJANGO_DB_PATH`,
+because wiping saved calls would reset the call limits.
+
+## Voices and languages
 
 The voice language has to match the language people type in. The defaults are US English. For
 Indian English, for example:
@@ -100,7 +117,7 @@ HERALDLY_VOICE_FEMALE=Google.en-IN-Neural2-A
 The opening line is always in English; it lives in `calls/script.py`. See Twilio's
 [voice list](https://www.twilio.com/docs/voice/twiml/say/text-speech) for other options.
 
-### What the statuses mean
+## What the statuses mean
 
 - **Completed** means the call was answered and has ended. Voicemail counts as an answer.
 - **Unconfirmed** means the provider didn't reply clearly when asked to call. The call may still
