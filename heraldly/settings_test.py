@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 for _name in list(os.environ):
-    if _name.startswith(("HERALDLY_", "TWILIO_", "DJANGO_DB")):
+    if _name.startswith(("HERALDLY_", "TWILIO_", "DJANGO_DB", "RENDER")):
         del os.environ[_name]
 # Set (not removed) because load_dotenv only fills in names that are missing.
 for _line in (Path(__file__).resolve().parent.parent / ".env.example").read_text().splitlines():

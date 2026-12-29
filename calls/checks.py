@@ -36,6 +36,9 @@ def check_configuration(app_configs, **kwargs):
             error(4, "PUBLIC_BASE_URL must be an https address without a path.")
         if settings.DEBUG:
             error(5, "Live calling needs DJANGO_DEBUG=false.")
+        if settings.DATABASE_IS_TEMPORARY:
+            # Call limits count saved calls, so losing them would reset the limits.
+            error(6, "Live calling needs a lasting database. Set DJANGO_DB_PATH to a disk path.")
         if not settings.HERALDLY_ALLOWED_REGIONS:
             problems.append(
                 Warning(

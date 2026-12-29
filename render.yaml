@@ -1,0 +1,32 @@
+# Render Blueprint: Heraldly in practice mode on the free plan.
+# See "Deploy on Render" in README.md before switching to live calling.
+services:
+  - type: web
+    name: heraldly
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: pip install -r requirements.txt
+    # The free disk is wiped on every restart, so the tables and the admin
+    # account are created again at start. Both commands are safe to repeat.
+    startCommand: >-
+      python manage.py migrate --noinput &&
+      python manage.py ensure_admin &&
+      gunicorn heraldly.wsgi --bind 0.0.0.0:$PORT --workers 1 --threads 4
+    healthCheckPath: /login/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.9
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: HERALDLY_PROVIDER
+        value: mock
+      - key: HERALDLY_ADMIN_USERNAME
+        value: admin
+      # Render makes this up. Read it under the service's Environment tab.
+      - key: HERALDLY_ADMIN_PASSWORD
+        generateValue: true
