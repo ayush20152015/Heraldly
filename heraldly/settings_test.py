@@ -14,6 +14,5 @@ os.environ["HERALDLY_PROVIDER"] = "mock"
 
 from .settings import *  # noqa: E402,F403
 
-PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 # Look static files up on demand; scanning them for every test client is slow.
 WHITENOISE_AUTOREFRESH = True

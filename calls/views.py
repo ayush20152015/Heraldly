@@ -1,4 +1,3 @@
-from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
@@ -11,6 +10,7 @@ from .models import Call
 from .providers import PROVIDERS, get_provider
 from .script import opening_line
 from .services import LimitReached, apply_update, refresh_call, start_call
+from .visitors import get_address_hash, get_visitor_id
 
 # The timeline on the status page. The last step shows how the call ended.
 STEPS = [
@@ -22,15 +22,19 @@ STEPS = [
 
 
 @never_cache
-@login_required
 @require_http_methods(["GET", "POST"])
 def home(request):
+    visitor_id = get_visitor_id(request, create=True)
     form = CallForm(request.POST or None)
     status = 200
     if request.method == "POST":
         if form.is_valid():
             try:
-                call = start_call(user=request.user, **form.cleaned_data)
+                call = start_call(
+                    visitor_id=visitor_id,
+                    address_hash=get_address_hash(request),
+                    **form.cleaned_data,
+                )
             except LimitReached as exc:
                 form.add_error(None, str(exc))
                 status = 429
@@ -42,10 +46,10 @@ def home(request):
     return render(request, "calls/home.html", context, status=status)
 
 
-@login_required
+@never_cache
 @require_GET
 def call_list(request):
-    page = Paginator(request.user.calls.all(), 20).get_page(request.GET.get("page"))
+    page = Paginator(Call.objects.filter(visitor_id=get_visitor_id(request)), 20).get_page(request.GET.get("page"))
     for call in page:
         refresh_call(call)
     return render(request, "calls/list.html", {"page": page})
@@ -53,7 +57,7 @@ def call_list(request):
 
 def _status_context(request, pk):
     # Other people's calls look the same as calls that don't exist.
-    call = refresh_call(get_object_or_404(Call, pk=pk, user=request.user))
+    call = refresh_call(get_object_or_404(Call, pk=pk, visitor_id=get_visitor_id(request)))
     rank = Call.STATUS_RANK[call.status]
     steps = []
     for label, step in STEPS:
@@ -74,14 +78,12 @@ def _status_context(request, pk):
 
 
 @never_cache
-@login_required
 @require_GET
 def call_detail(request, pk):
     return render(request, "calls/detail.html", _status_context(request, pk))
 
 
 @never_cache
-@login_required
 @require_GET
 def call_status(request, pk):
     """The live part of the status page, re-fetched by the browser."""

@@ -54,9 +54,14 @@ HERALDLY_VOICES = {
     "male": env("HERALDLY_VOICE_MALE", "Polly.Matthew-Neural"),
     "female": env("HERALDLY_VOICE_FEMALE", "Polly.Joanna-Neural"),
 }
-HERALDLY_CALLS_PER_USER_PER_HOUR = env_int("HERALDLY_CALLS_PER_USER_PER_HOUR", 10)
+HERALDLY_CALLS_PER_VISITOR_PER_HOUR = env_int("HERALDLY_CALLS_PER_VISITOR_PER_HOUR", 10)
 HERALDLY_CALLS_PER_NUMBER_PER_DAY = env_int("HERALDLY_CALLS_PER_NUMBER_PER_DAY", 3)
 HERALDLY_CALLS_TOTAL_PER_DAY = env_int("HERALDLY_CALLS_TOTAL_PER_DAY", 100)
+# Header holding the visitor's address, set by a proxy that visitors can't bypass.
+# Blank uses the connection's own address.
+HERALDLY_CLIENT_IP_HEADER = env("HERALDLY_CLIENT_IP_HEADER")
+# There is no sign-in, so real calls need this explicit go-ahead.
+HERALDLY_ALLOW_PUBLIC_LIVE_CALLS = env_bool("HERALDLY_ALLOW_PUBLIC_LIVE_CALLS")
 
 TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN")
@@ -71,14 +76,12 @@ _public = urlsplit(PUBLIC_BASE_URL)
 if _public.scheme and _public.hostname:
     ALLOWED_HOSTS.append(_public.hostname)
     CSRF_TRUSTED_ORIGINS.append(f"{_public.scheme}://{_public.netloc}")
+# A session only holds a random visitor ID, so a signed cookie is enough.
+SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = _public.scheme == "https"
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
-    "django.contrib.auth",
-    "django.contrib.contenttypes",
     "django.contrib.sessions",
-    "django.contrib.messages",
     "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
     "calls",
@@ -90,8 +93,6 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -105,8 +106,6 @@ TEMPLATES = [
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.request",
-                "django.contrib.auth.context_processors.auth",
-                "django.contrib.messages.context_processors.messages",
                 "calls.context_processors.calling_mode",
             ],
         },
@@ -126,19 +125,6 @@ DATABASES = {
 # disk, set with DJANGO_DB_PATH, survives.
 DATABASE_IS_TEMPORARY = env_bool("RENDER") and not env("DJANGO_DB_PATH")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-
-AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": f"django.contrib.auth.password_validation.{name}"}
-    for name in (
-        "UserAttributeSimilarityValidator",
-        "MinimumLengthValidator",
-        "CommonPasswordValidator",
-        "NumericPasswordValidator",
-    )
-]
-LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "home"
-LOGOUT_REDIRECT_URL = "login"
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
