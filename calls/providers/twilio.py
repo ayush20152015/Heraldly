@@ -1,13 +1,19 @@
 """Real calls through Twilio Programmable Voice."""
 
 import logging
+import re
 
 from django.conf import settings
+from django.core import signing
 from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
 from requests.exceptions import RequestException
-from twilio.base.exceptions import TwilioException, TwilioRestException
+from twilio.base.exceptions import (
+    TwilioException,
+    TwilioRestException,
+    TwilioServiceException,
+)
 from twilio.http.http_client import TwilioHttpClient
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
@@ -20,6 +26,8 @@ from .base import CallProvider, ProviderError, ProviderUnconfirmed, StatusUpdate
 logger = logging.getLogger(__name__)
 
 MAX_TWIML_LENGTH = 4000  # Twilio's limit for TwiML sent inline.
+SCRIPT_SALT = "calls.twilio.script"
+SCRIPT_SECONDS = 15 * 60  # How long Twilio can fetch what to say.
 POLL_SECONDS = 3  # Ask about each call at most this often, however many pages are open.
 CALLBACK_GRACE_SECONDS = 120  # How long to trust callbacks before asking instead.
 REFUSALS = {
@@ -70,10 +78,26 @@ class TwilioProvider(CallProvider):
             http_client=TwilioHttpClient(timeout=timeout),
         )
 
+    def script_url(self, call):
+        token = signing.dumps(str(call.pk), salt=SCRIPT_SALT)
+        path = reverse("provider-script", args=[self.name, call.pk, token])
+        return f"{settings.PUBLIC_BASE_URL}{path}"
+
+    def get_script(self, call, token):
+        try:
+            signed_for = signing.loads(token, salt=SCRIPT_SALT, max_age=SCRIPT_SECONDS)
+        except signing.BadSignature:
+            return None
+        return self.build_twiml(call) if signed_for == str(call.pk) else None
+
     def place_call(self, call):
-        twiml = self.build_twiml(call)
-        if len(twiml) > MAX_TWIML_LENGTH:
-            raise ProviderError("This message is too long to send. Shorten it and try again.")
+        if settings.PUBLIC_BASE_URL:
+            # Trial accounts accept only a link to the instructions, not the text itself.
+            script = {"url": self.script_url(call)}
+        else:
+            script = {"twiml": self.build_twiml(call)}
+            if len(script["twiml"]) > MAX_TWIML_LENGTH:
+                raise ProviderError("This message is too long to send. Shorten it and try again.")
         callbacks = {}
         if self.uses_callbacks():
             callbacks = {
@@ -85,12 +109,18 @@ class TwilioProvider(CallProvider):
             result = self.client(timeout=15).calls.create(
                 to=call.phone_number,
                 from_=settings.TWILIO_FROM_NUMBER,
-                twiml=twiml,
-                timeout=30,
+                **script,
                 **callbacks,
             )
-        except TwilioRestException as exc:
-            logger.warning("Twilio refused call %s: HTTP %s, code %s", call.pk, exc.status, exc.code)
+        except (TwilioRestException, TwilioServiceException) as exc:
+            reason = getattr(exc, "msg", "") or getattr(exc, "detail", "") or ""
+            logger.warning(
+                "Twilio refused call %s: HTTP %s, code %s: %s",
+                call.pk,
+                exc.status,
+                exc.code,
+                re.sub(r"\d{5,}", "<number>", str(reason))[:300],
+            )
             if exc.status >= 500:
                 raise ProviderUnconfirmed("The phone service had a problem.") from exc
             raise ProviderError(

@@ -51,9 +51,9 @@ Run the tests with `python manage.py test`. They ignore `.env`, so they never us
 
 You need to supply:
 
-1. **An upgraded Twilio account.** Trial accounts can only call verified numbers, and Twilio's
-   [trial guide](https://www.twilio.com/docs/usage/trials/try-out-voice) says trial API calls can
-   only use Twilio's own sample messages, so a custom message probably won't work on a trial.
+1. **A Twilio account.** A free trial only calls numbers you have verified, in your own country,
+   and has 75 minutes ([trial guide](https://www.twilio.com/docs/usage/trials/try-out-voice)).
+   To call anyone else, upgrade it, after reading point 6.
 2. **A voice-capable Twilio number**, for `TWILIO_FROM_NUMBER`.
 3. **The Account SID and an API key** (its SID and secret) from the Twilio Console. With the
    primary Auth Token as well, a hosted app gets status from Twilio instead of asking for it.
@@ -170,6 +170,8 @@ Also set a spending limit or usage alert in Twilio.
 
 ## Limitations
 
+- On a Twilio trial, a custom message only works from a hosted app (with a public address),
+  because trials accept only a link to the call instructions.
 - Data is in SQLite, which suits one server. The file needs persistent storage. Phone numbers
   and messages are stored unencrypted and kept until you delete them.
 
