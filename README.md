@@ -19,11 +19,10 @@ source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
 python manage.py migrate
-python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Open http://localhost:8000 and sign in with the account you just made.
+Open http://localhost:8000. There is no sign-in: anyone who can open the site can use it.
 
 This starts in **practice mode**: calls are simulated, no phone rings, and both the page and
 each saved call say so. The last four digits of the number choose the outcome:
@@ -61,6 +60,10 @@ You need to supply:
 4. **Permission to call your destination countries**, turned on in the Console's voice
    geographic permissions.
 5. **A public https address** for the app, so that Twilio can report call status.
+6. **A decision about open access.** Heraldly has no sign-in, so once live, anyone who finds the
+   address can call strangers at your expense, limited only by the caps below. Real calls stay
+   off until you set `HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=true`. Putting the site behind an access
+   control, such as a password at your proxy, is much safer.
 
 Then set these in the server's environment or `.env`:
 
@@ -69,6 +72,7 @@ DJANGO_DEBUG=false
 DJANGO_SECRET_KEY='<a long random value>'
 HERALDLY_PROVIDER=twilio
 HERALDLY_ALLOWED_REGIONS=IN
+HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=true
 TWILIO_ACCOUNT_SID=<yours>
 TWILIO_AUTH_TOKEN=<yours>
 TWILIO_FROM_NUMBER=<your Twilio number>
@@ -83,19 +87,16 @@ python manage.py migrate
 gunicorn heraldly.wsgi
 ```
 
-The app won't start in live mode if a credential is missing, debug is on, or the public
-address isn't https. For the first test, call your own phone.
+The app won't start in live mode if a credential is missing, debug is on, the public
+address isn't https, or open access hasn't been accepted. For the first test, call your own phone.
 
 ## Deploy on Render
 
 `render.yaml` runs Heraldly in practice mode on Render's free plan. In the Render Dashboard,
-choose **New > Blueprint** and pick this repo. Sign in to the site as `admin`, with the
-password Render generated: it's `HERALDLY_ADMIN_PASSWORD` in the service's **Environment** tab.
-Every commit to `main` is deployed.
+choose **New > Blueprint** and pick this repo. Every commit to `main` is deployed.
 
 On the free plan the app sleeps after 15 minutes without visitors, and the next visit takes a
-while to load. **Sleeping or restarting erases the database**: past calls, other accounts and
-any changed password are lost, and only the `admin` account is created again.
+while to load. **Sleeping or restarting erases the database**: past calls are lost.
 
 To place real calls from Render, change to a paid plan, attach a persistent disk, and set
 `DJANGO_DB_PATH` to a file on it (such as `/var/data/db.sqlite3`). Then add the Twilio settings
@@ -138,14 +139,15 @@ This is general information, not legal advice.
 
 ## Protection against misuse
 
-- Every page needs sign-in, and there is no public sign-up. Create accounts at `/admin/`.
-- Password guessing is limited to 5 failures per 15 minutes for each username and address.
-- Calls are limited per user per hour, per number per day, and in total per day. Failed attempts
+- Anyone can use the site, but real calls need an explicit go-ahead (see "Go live with Twilio").
+- Calls are limited per visitor address per hour, per number per day, and in total per day. Failed attempts
   count too. The limits are set in `.env`.
 - Premium-rate numbers are refused, and `HERALDLY_ALLOWED_REGIONS` limits the countries.
 - Submitting the same form twice places one call.
 - Status callbacks are accepted only with a valid Twilio signature.
-- People see only their own calls. Admins can see every call, including messages.
+- People see only the calls made from their own browser. Clearing cookies loses that access.
+- Visitor addresses are stored only as a keyed hash. Behind a proxy, set
+  `HERALDLY_CLIENT_IP_HEADER`, or all visitors share one hourly limit.
 
 Also set a spending limit or usage alert in Twilio.
 
@@ -153,7 +155,6 @@ Also set a spending limit or usage alert in Twilio.
 
 - Data is in SQLite, which suits one server. The file needs persistent storage. Phone numbers
   and messages are stored unencrypted and kept until you delete them.
-- The sign-in limit is counted separately in each server process.
 - If a status callback never arrives, the call stays at its last known status.
 
 ## Use another provider

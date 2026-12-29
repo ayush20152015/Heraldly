@@ -14,7 +14,7 @@ from calls.checks import check_configuration, require_valid_configuration
 from calls.models import Call
 from calls.providers.twilio import TwilioProvider
 
-from .helpers import AUTH_TOKEN, BASE_URL, form_data, live_settings, make_call, make_user
+from .helpers import AUTH_TOKEN, BASE_URL, form_data, live_settings, make_call
 
 
 @live_settings
@@ -22,7 +22,6 @@ class PlaceCallTests(TestCase):
     """The Twilio client is always replaced: no test makes a network request."""
 
     def setUp(self):
-        self.client.force_login(make_user())
         patcher = patch("calls.providers.twilio.Client")
         self.create = patcher.start().return_value.calls.create
         self.create.return_value = SimpleNamespace(sid="CA1", status="queued")
@@ -50,7 +49,7 @@ class PlaceCallTests(TestCase):
 
     def test_longest_message_fits_twilios_limit(self):
         for character in ("&", "ह", "😀"):
-            call = make_call(make_user(f"u{ord(character)}"), message=character * 500)
+            call = make_call(message=character * 500)
             self.assertLessEqual(len(TwilioProvider().build_twiml(call)), 4000)
 
     def test_refusal_is_recorded_without_leaking_details(self):
@@ -79,9 +78,7 @@ class PlaceCallTests(TestCase):
 @live_settings
 class CallbackTests(TestCase):
     def setUp(self):
-        self.call = make_call(
-            make_user(), provider="twilio", simulated=False, provider_call_id="CA1"
-        )
+        self.call = make_call(provider="twilio", simulated=False, provider_call_id="CA1")
         self.path = reverse("provider-callback", args=["twilio", self.call.pk])
 
     def post(self, status, *, token=AUTH_TOKEN, path=None, signature=None, **extra):
@@ -111,7 +108,7 @@ class CallbackTests(TestCase):
         self.assertEqual(self.call.status, "queued")
 
     def test_signature_from_one_call_does_not_work_on_another(self):
-        other = make_call(self.call.user, provider="twilio", simulated=False)
+        other = make_call(provider="twilio", simulated=False)
         params = {"AccountSid": "ACtest", "CallSid": "CA1", "CallStatus": "completed"}
         signature = RequestValidator(AUTH_TOKEN).compute_signature(f"{BASE_URL}{self.path}", params)
         path = reverse("provider-callback", args=["twilio", other.pk])
@@ -134,7 +131,7 @@ class CallbackTests(TestCase):
         self.assertEqual((self.call.status, self.call.error), ("ringing", ""))
 
     def test_mock_calls_have_no_callback(self):
-        call = make_call(self.call.user)
+        call = make_call()
         path = reverse("provider-callback", args=["mock", call.pk])
         self.assertEqual(self.post("completed", path=path), 403)
 
@@ -153,7 +150,7 @@ class ConfigurationCheckTests(TestCase):
 
     @override_settings(HERALDLY_PROVIDER="twilio", DEBUG=True)
     def test_incomplete_live_setup_is_refused(self):
-        self.assertEqual(self.ids(), {"calls.E003", "calls.E004", "calls.E005", "calls.W001"})
+        self.assertEqual(self.ids(), {"calls.E003", "calls.E004", "calls.E005", "calls.E007", "calls.W001"})
         with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_DEBUG=false"):
             require_valid_configuration()
 
@@ -162,6 +159,11 @@ class ConfigurationCheckTests(TestCase):
     def test_complete_live_setup_is_clean(self):
         self.assertEqual(self.ids(), set())
         require_valid_configuration()
+
+    @live_settings
+    @override_settings(HERALDLY_ALLOWED_REGIONS=["IN"], HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=False)
+    def test_public_live_calling_needs_a_go_ahead(self):
+        self.assertEqual(self.ids(), {"calls.E007"})
 
     @override_settings(HERALDLY_PROVIDER="carrier-pigeon", HERALDLY_DEFAULT_REGION="XX")
     def test_typos_are_reported(self):

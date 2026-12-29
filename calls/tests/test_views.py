@@ -1,20 +1,20 @@
+import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from calls.models import Call
 
-from .helpers import form_data, live_settings, make_call, make_user
+from .helpers import form_data, live_settings, make_call
 
 
 class PageTests(TestCase):
     def setUp(self):
-        self.user = make_user()
-        self.client.force_login(self.user)
+        self.client.get(reverse("home"))
+        self.visitor_id = uuid.UUID(self.client.session["visitor_id"])
 
     def submit(self, **changes):
         return self.client.post(reverse("home"), form_data(**changes))
@@ -24,23 +24,16 @@ class PageTests(TestCase):
             created_at=timezone.now() - timedelta(seconds=seconds)
         )
 
-    def test_every_page_needs_sign_in(self):
-        call = make_call(self.user)
-        for url in (
-            reverse("home"),
-            reverse("call-list"),
-            reverse("call-detail", args=[call.pk]),
-            reverse("call-status", args=[call.pk]),
-        ):
-            with self.subTest(url):
-                response = Client().get(url)
-                self.assertRedirects(response, f"{reverse('login')}?next={url}")
-        Client().post(reverse("home"), form_data())
-        self.assertEqual(Call.objects.count(), 1)
+    def test_anyone_can_use_it_without_signing_in(self):
+        client = Client()
+        self.assertContains(client.get(reverse("home")), "Simulate call")
+        self.assertContains(client.get(reverse("call-list")), "No calls yet")
+        response = client.post(reverse("home"), form_data(), follow=True)
+        self.assertContains(response, "Simulated: no phone rang")
+        self.assertContains(client.get(reverse("call-list")), "+1 415-555-2671")
 
     def test_csrf_is_enforced(self):
         client = Client(enforce_csrf_checks=True)
-        client.force_login(self.user)
         self.assertEqual(client.post(reverse("home"), form_data()).status_code, 403)
         self.assertFalse(Call.objects.exists())
 
@@ -48,7 +41,7 @@ class PageTests(TestCase):
         response = self.submit()
         call = Call.objects.get()
         self.assertRedirects(response, reverse("call-detail", args=[call.pk]))
-        self.assertEqual((call.user, call.phone_number), (self.user, "+14155552671"))
+        self.assertEqual((call.visitor_id, call.phone_number), (self.visitor_id, "+14155552671"))
         self.assertTrue(call.simulated)
         self.assertContains(self.client.get(response.url), "Simulated: no phone rang")
 
@@ -83,7 +76,7 @@ class PageTests(TestCase):
             ("+14155550002", "no-answer"),
             ("+14155550003", "failed"),
         ):
-            call = make_call(self.user, phone_number=number)
+            call = make_call(self.visitor_id, phone_number=number)
             self.age(call, 60)
             self.client.get(reverse("call-status", args=[call.pk]))
             call.refresh_from_db()
@@ -91,25 +84,25 @@ class PageTests(TestCase):
 
     @live_settings
     def test_old_simulated_call_stays_labelled_after_going_live(self):
-        call = make_call(self.user)
+        call = make_call(self.visitor_id)
         response = self.client.get(reverse("call-detail", args=[call.pk]))
         self.assertContains(response, "Simulated: no phone rang")
         self.assertNotContains(response, "Practice mode")
 
     def test_calls_are_private(self):
-        call = make_call(make_user("other"))
+        call = make_call()
         for name in ("call-detail", "call-status"):
             self.assertEqual(self.client.get(reverse(name, args=[call.pk])).status_code, 404)
         self.assertNotContains(self.client.get(reverse("call-list")), "415")
 
     def test_message_is_escaped(self):
-        call = make_call(self.user, message="<script>alert(1)</script>", sender_name="<b>x</b>")
+        call = make_call(self.visitor_id, message="<script>alert(1)</script>", sender_name="<b>x</b>")
         response = self.client.get(reverse("call-detail", args=[call.pk]))
         self.assertNotContains(response, "<script>alert(1)")
         self.assertNotContains(response, "<b>x</b>")
 
-    @override_settings(HERALDLY_CALLS_PER_USER_PER_HOUR=1)
-    def test_user_limit(self):
+    @override_settings(HERALDLY_CALLS_PER_VISITOR_PER_HOUR=1)
+    def test_visitor_limit(self):
         self.submit()
         response = self.submit(phone_number="+14155552672")
         self.assertContains(response, "hourly call limit", status_code=429)
@@ -117,45 +110,45 @@ class PageTests(TestCase):
         self.age(Call.objects.get(), 3700)
         self.assertEqual(self.submit(phone_number="+14155552672").status_code, 302)
 
+    @override_settings(HERALDLY_CALLS_PER_VISITOR_PER_HOUR=1)
+    def test_clearing_cookies_does_not_reset_the_visitor_limit(self):
+        self.submit()
+        response = Client().post(reverse("home"), form_data(phone_number="+14155552672"))
+        self.assertEqual(response.status_code, 429)
+
+    @override_settings(
+        HERALDLY_CALLS_PER_VISITOR_PER_HOUR=1, HERALDLY_CLIENT_IP_HEADER="CF-Connecting-IP"
+    )
+    def test_visitors_behind_a_proxy_are_counted_apart(self):
+        codes = [
+            self.client.post(
+                reverse("home"),
+                form_data(phone_number=number),
+                headers={"CF-Connecting-IP": address},
+            ).status_code
+            for number, address in (
+                ("+14155552671", "192.0.2.1"),
+                ("+14155552672", "192.0.2.2"),
+                ("+14155552673", "192.0.2.1"),
+            )
+        ]
+        self.assertEqual(codes, [302, 302, 429])
+        self.assertFalse(Call.objects.filter(address_hash__contains="192.0.2").exists())
+
     @override_settings(HERALDLY_CALLS_PER_NUMBER_PER_DAY=1)
-    def test_number_limit_spans_users(self):
-        make_call(make_user("other"))
+    def test_number_limit_spans_visitors(self):
+        make_call()
         self.assertContains(self.submit(), "maximum calls for today", status_code=429)
 
     @override_settings(HERALDLY_CALLS_TOTAL_PER_DAY=1)
     def test_total_limit(self):
-        make_call(make_user("other"), phone_number="+14155552679")
+        make_call(phone_number="+14155552679")
         self.assertContains(self.submit(), "daily call limit", status_code=429)
 
     @live_settings
     @override_settings(HERALDLY_CALLS_TOTAL_PER_DAY=1)
     def test_limit_blocks_before_the_provider_is_reached(self):
-        make_call(self.user, provider="twilio", simulated=False)
+        make_call(self.visitor_id, provider="twilio", simulated=False)
         with patch("calls.providers.twilio.Client") as client:
             self.assertEqual(self.submit().status_code, 429)
         client.assert_not_called()
-
-
-class LoginThrottleTests(TestCase):
-    def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
-        make_user()
-
-    def test_repeated_failures_block_even_the_right_password(self):
-        for page in ("login", "admin:login"):
-            with self.subTest(page):
-                cache.clear()
-                url = reverse(page)
-                for _ in range(5):
-                    self.client.post(url, {"username": "asha", "password": "wrong"})
-                response = self.client.post(
-                    url, {"username": "asha", "password": "test-only-pass-91"}
-                )
-                self.assertContains(response, "Too many attempts")
-
-    def test_correct_password_signs_in(self):
-        response = self.client.post(
-            reverse("login"), {"username": "asha", "password": "test-only-pass-91"}
-        )
-        self.assertRedirects(response, reverse("home"))

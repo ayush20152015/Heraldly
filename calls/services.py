@@ -18,13 +18,13 @@ class LimitReached(Exception):
     """A calling limit was hit. The message is safe to show to the user."""
 
 
-def _check_limits(user, phone_number, simulated):
+def _check_limits(address_hash, phone_number, simulated):
     now = timezone.now()
     # Practice calls and real calls don't use up each other's allowance.
     calls = Call.objects.filter(simulated=simulated)
     day = calls.filter(created_at__gt=now - timedelta(days=1))
     hour = calls.filter(created_at__gt=now - timedelta(hours=1))
-    if hour.filter(user=user).count() >= settings.HERALDLY_CALLS_PER_USER_PER_HOUR:
+    if hour.filter(address_hash=address_hash).count() >= settings.HERALDLY_CALLS_PER_VISITOR_PER_HOUR:
         raise LimitReached("You've reached the hourly call limit. Try again later.")
     if day.filter(phone_number=phone_number).count() >= settings.HERALDLY_CALLS_PER_NUMBER_PER_DAY:
         raise LimitReached("This number has had its maximum calls for today. Try again tomorrow.")
@@ -32,18 +32,21 @@ def _check_limits(user, phone_number, simulated):
         raise LimitReached("Heraldly has reached its daily call limit. Try again tomorrow.")
 
 
-def start_call(*, user, submission_id, phone_number, voice, sender_name, message):
+def start_call(
+    *, visitor_id, address_hash, submission_id, phone_number, voice, sender_name, message
+):
     """Record a call and place it. Returns the existing call for a repeated submission."""
     provider = get_provider()
     # The row is committed before dialling, so it counts towards the limits and
     # exists by the time the first callback arrives.
     with transaction.atomic():
-        existing = Call.objects.filter(submission_id=submission_id, user=user).first()
+        existing = Call.objects.filter(submission_id=submission_id, visitor_id=visitor_id).first()
         if existing:
             return existing
-        _check_limits(user, phone_number, provider.simulated)
+        _check_limits(address_hash, phone_number, provider.simulated)
         call = Call.objects.create(
-            user=user,
+            visitor_id=visitor_id,
+            address_hash=address_hash,
             submission_id=submission_id,
             phone_number=phone_number,
             voice=voice,

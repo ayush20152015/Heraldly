@@ -16,13 +16,10 @@
   {% endif %}
   <header class="bar">
     <a class="brand" href="{% url 'home' %}"><img src="{% static 'calls/icon.svg' %}" alt="" width="28" height="28">Heraldly</a>
-    {% if user.is_authenticated %}
     <nav aria-label="Main">
       <a href="{% url 'home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>New call</a>
       <a href="{% url 'call-list' %}"{% if request.resolver_match.url_name == 'call-list' %} aria-current="page"{% endif %}>Calls</a>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link">Sign out</button></form>
     </nav>
-    {% endif %}
   </header>
   <main id="main">{% block content %}{% endblock %}</main>
 </body>

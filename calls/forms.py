@@ -4,9 +4,6 @@ import uuid
 
 from django import forms
 from django.conf import settings
-from django.contrib.admin.forms import AdminAuthenticationForm
-from django.contrib.auth.forms import AuthenticationForm
-from django.core.cache import cache
 from django.core.exceptions import ValidationError
 
 from .models import Call
@@ -92,36 +89,3 @@ class CallForm(forms.Form):
                 f"Keep the message to {limit} characters. It's {len(message)} now."
             )
         return message
-
-
-class LoginThrottleMixin:
-    """Slow down password guessing: signing in is what protects paid calling."""
-
-    MAX_FAILURES = 5
-    WINDOW_SECONDS = 15 * 60
-
-    def clean(self):
-        username = (self.cleaned_data.get("username") or "").lower()
-        address = self.request.META.get("REMOTE_ADDR", "") if self.request else ""
-        key = f"login-failures:{uuid.uuid5(uuid.NAMESPACE_URL, f'{address}|{username}')}"
-        cache.add(key, 0, self.WINDOW_SECONDS)
-        if cache.get(key, 0) >= self.MAX_FAILURES:
-            raise ValidationError("Too many attempts. Wait 15 minutes and try again.")
-        try:
-            cleaned = super().clean()
-        except ValidationError:
-            try:
-                cache.incr(key)
-            except ValueError:  # The window ended in between.
-                cache.set(key, 1, self.WINDOW_SECONDS)
-            raise
-        cache.delete(key)
-        return cleaned
-
-
-class ThrottledAuthenticationForm(LoginThrottleMixin, AuthenticationForm):
-    pass
-
-
-class ThrottledAdminAuthenticationForm(LoginThrottleMixin, AdminAuthenticationForm):
-    pass
