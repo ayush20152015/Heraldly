@@ -59,7 +59,7 @@ You need to supply:
    needed because Twilio signs its callbacks with it.
 4. **Permission to call your destination countries**, turned on in the Console's voice
    geographic permissions.
-5. **A public https address** for the app, so that Twilio can report call status.
+5. **A public https address** for a hosted app, so that Twilio can report call status.
 6. **A decision about open access.** Heraldly has no sign-in, so once live, anyone who finds the
    address can call strangers at your expense, limited only by the caps below. Real calls stay
    off until you set `HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=true`. Putting the site behind an access
@@ -88,7 +88,18 @@ gunicorn heraldly.wsgi
 ```
 
 The app won't start in live mode if a credential is missing, debug is on, the public
-address isn't https, or open access hasn't been accepted. For the first test, call your own phone.
+address is set but isn't https, or open access hasn't been accepted. For the first test, call your own phone.
+
+### Try a real call from your own computer
+
+You don't need a server or a public address for a first call. Set the values above in `.env`,
+but leave `PUBLIC_BASE_URL` blank: Heraldly then asks Twilio for the call's status. Run:
+
+```bash
+gunicorn heraldly.wsgi --bind 127.0.0.1:8020
+```
+
+Open http://localhost:8020. Only your computer can reach it.
 
 ## Deploy on Render
 
@@ -155,7 +166,6 @@ Also set a spending limit or usage alert in Twilio.
 
 - Data is in SQLite, which suits one server. The file needs persistent storage. Phone numbers
   and messages are stored unencrypted and kept until you delete them.
-- If a status callback never arrives, the call stays at its last known status.
 
 ## Use another provider
 

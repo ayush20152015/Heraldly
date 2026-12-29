@@ -1,11 +1,14 @@
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 from xml.etree import ElementTree
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from requests.exceptions import ReadTimeout
 from twilio.base.exceptions import TwilioRestException
 from twilio.request_validator import RequestValidator
@@ -13,6 +16,7 @@ from twilio.request_validator import RequestValidator
 from calls.checks import check_configuration, require_valid_configuration
 from calls.models import Call
 from calls.providers.twilio import TwilioProvider
+from calls.services import refresh_call
 
 from .helpers import AUTH_TOKEN, BASE_URL, form_data, live_settings, make_call
 
@@ -73,6 +77,46 @@ class PlaceCallTests(TestCase):
 
         self.create.side_effect = create
         self.assertEqual(self.submit().status, "ringing")
+
+
+    @override_settings(PUBLIC_BASE_URL="")
+    def test_no_callback_is_requested_without_a_public_address(self):
+        self.submit()
+        self.assertNotIn("status_callback", self.create.call_args.kwargs)
+
+
+@live_settings
+class PollTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = patch("calls.providers.twilio.Client")
+        self.fetch = patcher.start().return_value.calls.return_value.fetch
+        self.fetch.return_value = SimpleNamespace(sid="CA1", status="completed", duration="9")
+        self.addCleanup(patcher.stop)
+        self.call = make_call(provider="twilio", simulated=False, provider_call_id="CA1")
+
+    def refresh(self):
+        refresh_call(self.call)
+        return self.call.status
+
+    def test_status_is_fetched_without_a_public_address(self):
+        with override_settings(PUBLIC_BASE_URL=""):
+            self.assertEqual(self.refresh(), "completed")
+        self.assertEqual(self.call.duration_seconds, 9)
+
+    def test_callbacks_are_trusted_until_they_go_quiet(self):
+        self.assertEqual(self.refresh(), "queued")
+        self.fetch.assert_not_called()
+        self.call.created_at = timezone.now() - timedelta(minutes=3)
+        self.assertEqual(self.refresh(), "completed")
+
+    @override_settings(PUBLIC_BASE_URL="")
+    def test_twilio_is_not_asked_too_often_and_errors_are_harmless(self):
+        self.fetch.side_effect = ReadTimeout()
+        self.assertEqual(self.refresh(), "queued")
+        self.assertEqual(self.refresh(), "queued")
+        self.assertEqual(self.fetch.call_count, 1)
 
 
 @live_settings
@@ -150,7 +194,7 @@ class ConfigurationCheckTests(TestCase):
 
     @override_settings(HERALDLY_PROVIDER="twilio", DEBUG=True)
     def test_incomplete_live_setup_is_refused(self):
-        self.assertEqual(self.ids(), {"calls.E003", "calls.E004", "calls.E005", "calls.E007", "calls.W001"})
+        self.assertEqual(self.ids(), {"calls.E003", "calls.E005", "calls.E007", "calls.W001"})
         with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_DEBUG=false"):
             require_valid_configuration()
 
@@ -164,6 +208,13 @@ class ConfigurationCheckTests(TestCase):
     @override_settings(HERALDLY_ALLOWED_REGIONS=["IN"], HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=False)
     def test_public_live_calling_needs_a_go_ahead(self):
         self.assertEqual(self.ids(), {"calls.E007"})
+
+    @live_settings
+    @override_settings(HERALDLY_ALLOWED_REGIONS=["IN"])
+    def test_public_address_may_be_blank_but_not_insecure(self):
+        for url, expected in (("", set()), ("http://x.example", {"calls.E004"})):
+            with override_settings(PUBLIC_BASE_URL=url):
+                self.assertEqual(self.ids(), expected)
 
     @override_settings(HERALDLY_PROVIDER="carrier-pigeon", HERALDLY_DEFAULT_REGION="XX")
     def test_typos_are_reported(self):

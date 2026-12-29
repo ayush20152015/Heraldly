@@ -27,7 +27,7 @@ class CallProvider(ABC):
         """Start the call. Raise ProviderError or ProviderUnconfirmed on failure."""
 
     def poll(self, call) -> StatusUpdate | None:
-        """Return news about a call for providers that don't send callbacks."""
+        """Return news about a call when callbacks can't be relied on."""
         return None
 
     def parse_callback(self, request) -> StatusUpdate | None:
