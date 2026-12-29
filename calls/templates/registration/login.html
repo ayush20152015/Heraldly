@@ -1,0 +1,15 @@
+{% extends "calls/base.html" %}
+{% block title %}Sign in · Heraldly{% endblock %}
+{% block content %}
+<div class="signin">
+  <h1>Your words, delivered by voice</h1>
+  <p>Sign in to send a spoken message to any phone.</p>
+  <form method="post" class="panel">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+    {% if form.non_field_errors %}<p class="alert" role="alert">{{ form.non_field_errors.0 }}</p>{% endif %}
+    {% include "calls/_field.html" with field=form.username %}
+    {% include "calls/_field.html" with field=form.password %}
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+</div>
+{% endblock %}

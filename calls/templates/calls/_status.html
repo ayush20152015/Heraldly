@@ -1,0 +1,21 @@
+{% load phone %}<div id="status" data-final="{{ call.is_final|yesno:'true,false' }}">
+  {% if call.simulated %}<p class="tag">Simulated: no phone rang</p>{% endif %}
+  <h1>{{ call.get_status_display }}</h1>
+  <p class="outcome">
+    {% if call.status == "completed" and call.simulated %}The simulation finished. Nothing was dialled or spoken.
+    {% elif call.status == "completed" %}The call was answered and has ended. It may have been answered by voicemail.
+    {% elif call.status == "busy" %}The line was busy, so the message wasn't delivered.
+    {% elif call.status == "no-answer" %}Nobody answered, so the message wasn't delivered.
+    {% elif call.status == "canceled" %}The call was cancelled before it was answered.
+    {% elif call.status == "failed" %}{{ call.error|default:"The call couldn't be connected. Check the number." }}
+    {% elif call.status == "unknown" %}{{ call.error }} The call may still go through, so wait before trying again.
+    {% elif call.status == "in-progress" and call.simulated %}Simulating an answered call. Nothing is being spoken.
+    {% elif call.status == "in-progress" %}The call was answered and your message is being spoken.
+    {% elif call.simulated %}Simulating a call to {{ call.phone_number|phone }}.
+    {% else %}Calling {{ call.phone_number|phone }}.{% endif %}
+  </p>
+  <ol class="steps">
+    {% for step in steps %}<li class="{{ step.state }}"{% if step.state == "current" %} aria-current="step"{% endif %}>{{ step.label }}<span class="sr">{% if step.state == "done" %}, done{% elif step.state == "skipped" %}, not reached{% endif %}</span></li>{% endfor %}
+    <li class="end {% if call.is_final %}{{ call.status }}{% else %}todo{% endif %}">{% if call.is_final %}{{ call.get_status_display }}{% else %}Ended{% endif %}</li>
+  </ol>
+</div>

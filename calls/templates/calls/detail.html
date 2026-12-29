@@ -1,0 +1,23 @@
+{% extends "calls/base.html" %}
+{% load static phone %}
+{% block title %}Call to {{ call.phone_number|phone }} · Heraldly{% endblock %}
+{% block head %}<script src="{% static 'calls/status.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="narrow">
+  <section class="panel" id="live" aria-live="polite" data-url="{% url 'call-status' call.pk %}">{% include "calls/_status.html" %}</section>
+  <p class="alert" id="stale" hidden>Live updates have paused. <a href="">Refresh</a> to check again.</p>
+  <noscript><p class="help"><a href="">Refresh</a> to see the latest status.</p></noscript>
+  <dl class="facts">
+    <div><dt>To</dt><dd>{{ call.phone_number|phone }}</dd></div>
+    <div><dt>From</dt><dd>{{ call.sender_name }}</dd></div>
+    <div><dt>Voice</dt><dd>{{ call.get_voice_display }}</dd></div>
+    <div><dt>Placed</dt><dd><time datetime="{{ call.created_at|date:'c' }}">{{ call.created_at|date:"j M Y, H:i" }} UTC</time></dd></div>
+  </dl>
+  <section class="heard" aria-labelledby="script-title">
+    <h2 id="script-title">What the call says</h2>
+    <p class="line">{{ opening }}</p>
+    <p class="line spoken">{{ call.message|linebreaksbr }}</p>
+  </section>
+  <p><a class="secondary" href="{% url 'home' %}">Make another call</a></p>
+</div>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "calls/base.html" %}
+{% load static %}
+{% block title %}{% if form.errors %}Error: {% endif %}New call · Heraldly{% endblock %}
+{% block head %}<script src="{% static 'calls/compose.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="intro">
+  <h1>Your words, delivered by voice</h1>
+  <p>Type a message and enter a number. An AI voice calls and speaks it. All they need is a phone.</p>
+</div>
+<div class="compose">
+  <form method="post" class="panel" id="call-form" novalidate>
+    {% csrf_token %}{{ form.submission_id }}
+    {% if form.non_field_errors %}<p class="alert" role="alert">{{ form.non_field_errors.0 }}</p>
+    {% elif form.errors %}<p class="alert" role="alert">The call wasn't placed. Check the marked fields.</p>{% endif %}
+    {% include "calls/_field.html" with field=form.phone_number %}
+    <fieldset class="field{% if form.voice.errors %} invalid{% endif %}">
+      <legend>Voice</legend>
+      <div class="choices">
+        {% for radio in form.voice %}<label>{{ radio.tag }}<span>{{ radio.choice_label }}</span></label>{% endfor %}
+      </div>
+      {% if form.voice.errors %}<p class="error" id="id_voice_error">{{ form.voice.errors.0 }}</p>{% endif %}
+    </fieldset>
+    {% include "calls/_field.html" with field=form.message %}
+    {% include "calls/_field.html" with field=form.sender_name %}
+    <button class="primary" type="submit">{% if simulated_mode %}Simulate call{% else %}Place call{% endif %}</button>
+    <p class="help">Only call people who have agreed to receive automated calls from you.</p>
+  </form>
+  <aside class="heard" aria-labelledby="heard-title">
+    <h2 id="heard-title">What they'll hear</h2>
+    <p class="line" id="preview-opening" data-template="{{ opening_template }}"></p>
+    <p class="line spoken" id="preview-message"></p>
+    <noscript><p class="line">The call opens by saying it's from an AI voice and who sent it. Then it speaks your message.</p></noscript>
+  </aside>
+</div>
+{% endblock %}

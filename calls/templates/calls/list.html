@@ -1,0 +1,29 @@
+{% extends "calls/base.html" %}
+{% load phone %}
+{% block title %}Calls · Heraldly{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Calls</h1>
+  {% if page.object_list %}
+  <ul class="calls">
+    {% for call in page %}
+    <li><a href="{% url 'call-detail' call.pk %}">
+      <span class="who">{{ call.phone_number|phone }}</span>
+      <span class="state">{{ call.get_status_display }}{% if call.simulated %} <span class="tag">Simulated</span>{% endif %}</span>
+      <span class="excerpt">{{ call.message|truncatechars:90 }}</span>
+      <time datetime="{{ call.created_at|date:'c' }}">{{ call.created_at|date:"j M, H:i" }} UTC</time>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% if page.has_other_pages %}
+  <nav class="pages" aria-label="Pages">
+    {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Newer</a>{% endif %}
+    <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Older</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <p>No calls yet. <a href="{% url 'home' %}">Write your first message</a>.</p>
+  {% endif %}
+</div>
+{% endblock %}
