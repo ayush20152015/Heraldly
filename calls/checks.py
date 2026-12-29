@@ -36,8 +36,6 @@ def check_configuration(app_configs, **kwargs):
             error(8, "Set both TWILIO_API_KEY_SID and TWILIO_API_KEY_SECRET, or neither.")
         elif not any(key) and not settings.TWILIO_AUTH_TOKEN:
             error(9, "Set a Twilio API key (SID and secret), or TWILIO_AUTH_TOKEN.")
-        elif settings.PUBLIC_BASE_URL and not settings.TWILIO_AUTH_TOKEN:
-            error(10, "TWILIO_AUTH_TOKEN is needed to verify callbacks to PUBLIC_BASE_URL.")
         url = urlsplit(settings.PUBLIC_BASE_URL)
         if settings.PUBLIC_BASE_URL and (
             url.scheme != "https" or not url.hostname or url.path
@@ -51,9 +49,13 @@ def check_configuration(app_configs, **kwargs):
                 "There is no sign-in, so anyone could place real, billed calls. "
                 "Set HERALDLY_ALLOW_PUBLIC_LIVE_CALLS=true to accept that.",
             )
-        if settings.DATABASE_IS_TEMPORARY:
+        if settings.DATABASE_IS_TEMPORARY and not settings.HERALDLY_ALLOW_TEMPORARY_DATABASE:
             # Call limits count saved calls, so losing them would reset the limits.
-            error(6, "Live calling needs a lasting database. Set DJANGO_DB_PATH to a disk path.")
+            error(
+                6,
+                "Restarts would erase saved calls and reset the call limits. Set DJANGO_DB_PATH "
+                "to a disk path, or HERALDLY_ALLOW_TEMPORARY_DATABASE=true to accept that.",
+            )
         if not settings.HERALDLY_ALLOWED_REGIONS:
             problems.append(
                 Warning(

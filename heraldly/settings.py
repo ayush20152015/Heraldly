@@ -126,6 +126,8 @@ DATABASES = {
 # Render wipes the project folder on every restart. Only a path on an attached
 # disk, set with DJANGO_DB_PATH, survives.
 DATABASE_IS_TEMPORARY = env_bool("RENDER") and not env("DJANGO_DB_PATH")
+# Reasonable only while the phone account can't run up a bill, such as a Twilio trial.
+HERALDLY_ALLOW_TEMPORARY_DATABASE = env_bool("HERALDLY_ALLOW_TEMPORARY_DATABASE")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LANGUAGE_CODE = "en-us"
